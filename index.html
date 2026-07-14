@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>マンデルブロ・ジュリア 軌道 探索</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #000; }
+  canvas { cursor: crosshair; display: block; margin: 0 auto; }
+  button { transition: background 0.15s; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center text-white">
+<h1 class="text-xl font-bold text-cyan-300 mt-3 mb-1">マンデルブロ・ジュリア 探索</h1>
+
+<div class="flex flex-wrap gap-3 items-center justify-center mb-2 text-sm">
+  <div class="flex gap-2">
+    <button id="btnMandel" class="px-3 py-1 bg-cyan-700 rounded" aria-label="マンデルブロ表示">Mandelbrot</button>
+    <button id="btnJulia" class="px-3 py-1 bg-gray-700 rounded" aria-label="ジュリア表示">Julia</button>
+  </div>
+  <div class="flex items-center gap-2">
+    カラーマップ:
+    <select id="colorMap" class="bg-gray-800 rounded px-2 py-1" aria-label="カラーマップ">
+      <option value="classic">Classic</option>
+      <option value="fire">Fire</option>
+      <option value="ice">Ice</option>
+      <option value="rainbow">Rainbow</option>
+    </select>
+  </div>
+  <button id="resetBtn" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded" aria-label="リセット">リセット</button>
+  <span class="text-xs text-gray-400">クリック: ズームイン / 右クリック: ズームアウト</span>
+</div>
+
+<div id="params" class="text-xs text-gray-400 mb-1 font-mono"></div>
+<canvas id="c" width="640" height="520" aria-label="フラクタル描画キャンバス"
+  class="border border-gray-800 rounded"></canvas>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const paramsEl = document.getElementById('params');
+const MAX_ITER = 200;
+
+let mode = 'mandel';
+let juliaC = {re: -0.7, im: 0.27};
+let view = { re: -2.5, im: -1.4, width: 3.5, height: 2.8 };
+
+function getDefaultView() {
+  return mode === 'mandel'
+    ? { re: -2.5, im: -1.4, width: 3.5, height: 2.8 }
+    : { re: -2, im: -1.6, width: 4, height: 3.2 };
+}
+
+function iterMandel(cr, ci) {
+  let zr = 0, zi = 0, n = 0;
+  while (zr*zr + zi*zi < 4 && n < MAX_ITER) {
+    const tmp = zr*zr - zi*zi + cr;
+    zi = 2*zr*zi + ci;
+    zr = tmp;
+    n++;
+  }
+  return n;
+}
+
+function iterJulia(zr, zi) {
+  let n = 0;
+  const cr = juliaC.re, ci = juliaC.im;
+  while (zr*zr + zi*zi < 4 && n < MAX_ITER) {
+    const tmp = zr*zr - zi*zi + cr;
+    zi = 2*zr*zi + ci;
+    zr = tmp;
+    n++;
+  }
+  return n;
+}
+
+function mapColor(n, colorMap) {
+  if (n === MAX_ITER) return [0, 0, 0];
+  const t = n / MAX_ITER;
+  if (colorMap === 'classic') {
+    const h = t * 360;
+    return hslToRgb(h, 1, 0.5);
+  } else if (colorMap === 'fire') {
+    return [Math.floor(255 * Math.min(1, t * 3)), Math.floor(255 * Math.max(0, t * 3 - 1)), Math.floor(255 * Math.max(0, t * 3 - 2))];
+  } else if (colorMap === 'ice') {
+    return [Math.floor(255 * Math.max(0, t * 3 - 2)), Math.floor(255 * Math.max(0, t * 3 - 1)), Math.floor(255 * Math.min(1, t * 3))];
+  } else {
+    return hslToRgb(t * 360, 0.9, 0.5);
+  }
+}
+
+function hslToRgb(h, s, l) {
+  const c = (1 - Math.abs(2*l-1)) * s;
+  const x = c * (1 - Math.abs((h/60) % 2 - 1));
+  const m = l - c/2;
+  let r=0,g=0,b=0;
+  if (h<60){r=c;g=x;}else if(h<120){r=x;g=c;}else if(h<180){g=c;b=x;}
+  else if(h<240){g=x;b=c;}else if(h<300){r=x;b=c;}else{r=c;b=x;}
+  return [Math.floor((r+m)*255),Math.floor((g+m)*255),Math.floor((b+m)*255)];
+}
+
+function draw() {
+  const W = canvas.width, H = canvas.height;
+  const img = ctx.createImageData(W, H);
+  const data = img.data;
+  const cm = document.getElementById('colorMap').value;
+  for (let py = 0; py < H; py++) {
+    const ci = view.im + (py / H) * view.height;
+    for (let px = 0; px < W; px++) {
+      const cr = view.re + (px / W) * view.width;
+      const n = mode === 'mandel' ? iterMandel(cr, ci) : iterJulia(cr, ci);
+      const [r,g,b] = mapColor(n, cm);
+      const idx = (py * W + px) * 4;
+      data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  paramsEl.textContent = `中心: (${(view.re + view.width/2).toFixed(6)}, ${(view.im + view.height/2).toFixed(6)})  幅: ${view.width.toFixed(6)}${mode === 'julia' ? `  c = ${juliaC.re.toFixed(3)}+${juliaC.im.toFixed(3)}i` : ''}`;
+}
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width;
+  const my = (e.clientY - rect.top) / rect.height;
+  const cx = view.re + mx * view.width;
+  const cy = view.im + my * view.height;
+
+  if (mode === 'mandel' && e.shiftKey) {
+    // Switch to Julia at this point
+    juliaC = {re: cx, im: cy};
+    mode = 'julia';
+    view = getDefaultView();
+    document.getElementById('btnJulia').className = 'px-3 py-1 bg-cyan-700 rounded';
+    document.getElementById('btnMandel').className = 'px-3 py-1 bg-gray-700 rounded';
+  } else {
+    const factor = 0.5;
+    view.re = cx - view.width * factor / 2;
+    view.im = cy - view.height * factor / 2;
+    view.width *= factor;
+    view.height *= factor;
+  }
+  draw();
+});
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width;
+  const my = (e.clientY - rect.top) / rect.height;
+  const cx = view.re + mx * view.width;
+  const cy = view.im + my * view.height;
+  view.re = cx - view.width;
+  view.im = cy - view.height;
+  view.width *= 2;
+  view.height *= 2;
+  draw();
+});
+
+document.getElementById('btnMandel').addEventListener('click', () => {
+  mode = 'mandel'; view = getDefaultView();
+  document.getElementById('btnMandel').className = 'px-3 py-1 bg-cyan-700 rounded';
+  document.getElementById('btnJulia').className = 'px-3 py-1 bg-gray-700 rounded';
+  draw();
+});
+document.getElementById('btnJulia').addEventListener('click', () => {
+  mode = 'julia'; view = getDefaultView();
+  document.getElementById('btnJulia').className = 'px-3 py-1 bg-cyan-700 rounded';
+  document.getElementById('btnMandel').className = 'px-3 py-1 bg-gray-700 rounded';
+  draw();
+});
+document.getElementById('resetBtn').addEventListener('click', () => { view = getDefaultView(); draw(); });
+document.getElementById('colorMap').addEventListener('change', draw);
+
+draw();
+</script>
+</body>
+</html>
